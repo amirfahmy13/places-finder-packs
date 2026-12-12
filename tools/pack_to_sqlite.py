@@ -62,12 +62,10 @@ CREATE TABLE places(
   category TEXT, basic_category TEXT, hierarchy TEXT,
   phone TEXT, website TEXT, address TEXT, locality TEXT, region TEXT,
   postcode TEXT, country TEXT, lat REAL, lon REAL, geohash TEXT,
-  confidence REAL, name_norm TEXT, search_norm TEXT);
+  confidence REAL, name_norm TEXT);
 CREATE INDEX idx_places_geohash ON places(geohash);
-CREATE INDEX idx_places_category ON places(category);
-CREATE INDEX idx_places_locality ON places(locality);
 CREATE VIRTUAL TABLE places_fts USING fts5(
-  name_norm, category, locality_norm, tokenize='trigram');
+  name_norm, category, locality_norm, tokenize="unicode61 remove_diacritics 2");
 CREATE TABLE pack_meta(key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -111,7 +109,7 @@ def convert(cc):
                 locality, addr.get("region"), addr.get("postcode"),
                 addr.get("country") or cc, lat, lon,
                 geohash(lat, lon) if lat is not None and lon is not None else None,
-                conf, normalize_ar(name), search_norm))
+                conf, normalize_ar(name)))
             fts_rows.append((normalize_ar(
                 " ".join(filter(None, [name, j.get("name_ar"),
                                        j.get("name_en")]))),
@@ -120,7 +118,7 @@ def convert(cc):
                 normalize_ar(locality or "")))
             kept += 1
     con.executemany("INSERT OR IGNORE INTO places VALUES "
-                    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+                    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
     # FTS rowids must align with places rowids: insert in same order after
     # reading actual rowids (INSERT OR IGNORE may skip dup ids).
     ids = [r[0] for r in con.execute("SELECT rowid FROM places ORDER BY rowid")]
@@ -137,7 +135,7 @@ def convert(cc):
     con.executemany("UPDATE places_fts SET locality_norm=? WHERE rowid=?",
                     [(normalize_ar(l or ""), rid) for rid, l in locs])
     con.executemany("INSERT INTO pack_meta VALUES (?,?)", [
-        ("country", cc), ("format", "sqlite-fts5-trigram-v1"),
+        ("country", cc), ("format", "sqlite-fts5-v1"),
         ("confidence_min", str(CONF_MIN)), ("count", str(kept))])
     con.commit()
     con.execute("VACUUM")
@@ -156,7 +154,7 @@ def convert(cc):
     print(f"{cc}: total={total} kept={kept} dropped_conf<{CONF_MIN}="
           f"{dropped_conf} db={db_size} gz={size}")
     return {"country": cc, "file": f"{cc.lower()}.db.gz", "count": kept,
-            "size_bytes": size, "sha256": sha, "format": "sqlite-fts5-trigram-v1",
+            "size_bytes": size, "sha256": sha, "format": "sqlite-fts5-v1",
             "confidence_min": CONF_MIN}
 
 
@@ -175,7 +173,7 @@ def main():
                      "overture_release": manifest.get("overture_release"),
                      "generated": manifest.get("generated")}
     manifest["packs"] = packs
-    manifest["pack_format"] = "sqlite-fts5-trigram-v1 (gzip)"
+    manifest["pack_format"] = "sqlite-fts5-v1 (gzip)"
     with open(manifest_path, "w") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
     print("manifest updated:", ", ".join(codes))
