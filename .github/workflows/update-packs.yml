@@ -1,0 +1,28 @@
+name: Monthly country packs update
+on:
+  schedule:
+    - cron: '0 6 17 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  packs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install duckdb
+      - name: Build packs (Saudi first, then Gulf + Egypt + Jordan + Morocco)
+        run: |
+          mkdir -p packs
+          python3 tools/build_country_pack.py SA EG AE KW QA BH OM JO MA
+          python3 tools/pack_to_sqlite.py SA EG AE KW QA BH OM JO MA
+          ls -la packs
+      - name: Upload to packs-v1 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload packs-v1 packs/*.db.gz packs/manifest.json --clobber
